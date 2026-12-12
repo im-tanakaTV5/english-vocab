@@ -264,6 +264,16 @@
     .wi-ja   { font-size: 0.9rem; color: var(--sub); margin-top: 2px; }
     .wi-pos  { font-size: 0.75rem; color: var(--primary); background: #e8f0fe; display: inline-block; padding: 2px 8px; border-radius: 12px; margin-top: 4px; font-weight: 600; }
 
+    /* ── 音源 ── */
+    .audio-box {
+      background: var(--card);
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      padding: 12px;
+      margin-bottom: 20px;
+    }
+    .audio-box audio { display: block; width: 100%; }
+
     /* ── 品詞バッジ ── */
     .pos-badge {
       display: inline-block;
@@ -286,6 +296,10 @@
   <!-- ① セットアップ画面 -->
   <div id="s-setup" class="screen active">
     <h1>📖 デジタル単語帳</h1>
+    <div class="label">音源</div>
+    <div class="audio-box">
+      <audio id="sound" controls preload="metadata" src="audio/sound.m4a"></audio>
+    </div>
     <div class="label">出題セット</div>
     <div class="list" id="set-list">
       <div class="list-item"><label>読み込み中...</label></div>
