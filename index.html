@@ -274,6 +274,12 @@
     }
     .audio-box audio { display: block; width: 100%; }
 
+    /* ── 重点復習 ── */
+    .focus-area { margin-top: 20px; }
+    .focus-stat { font-size: 0.85rem; color: var(--sub); font-weight: 600; margin-bottom: 8px; }
+    .focus-note { font-size: 0.78rem; color: var(--sub); line-height: 1.6; margin-top: 8px; }
+    .btn:disabled { opacity: .4; cursor: default; transform: none; }
+
     /* ── 品詞バッジ ── */
     .pos-badge {
       display: inline-block;
@@ -324,6 +330,12 @@
       </div>
     </div>
     <button class="btn btn-primary" onclick="startQuiz()">スタート</button>
+    <div class="focus-area" id="focus-area" style="display:none">
+      <div class="label">重点復習</div>
+      <div class="focus-stat" id="focus-stat"></div>
+      <button class="btn btn-outline" id="focus-btn" onclick="startFocus()"></button>
+      <p class="focus-note">苦手は、最後に間違えた語と、直近5回（3回以上解いたもの）の半分以上を間違えた語です。直近2回を続けて正解すると定着になります。記録はこの端末に残ります。</p>
+    </div>
   </div>
 
   <!-- ② クイズ画面 -->
@@ -394,6 +406,32 @@ const S = {
   done: false,
 };
 
+// ── 解答の記録と判定 ──────────────────────────────────────
+// 判定は english-drill の firmOf と同じ
+const FOCUS_OVER = 100;
+const FIRM_STREAK = 2, FIRM_WIN = 5, WEAK_RATE = 0.5;
+const STORE_KEY = 'english-vocab-att';
+
+let ATT = {};
+try { ATT = JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch (e) { /* 読めなければ空から */ }
+
+const wordId = w => [w.set, w.en, w.ja].join('\t');
+
+function record(w, ok) {
+  const id = wordId(w);
+  ATT[id] = (ATT[id] || []).slice(-19).concat(ok ? 1 : 0);
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(ATT)); } catch (e) { /* 保存できない端末では今回限り */ }
+}
+
+function firmOf(w) {
+  const all = ATT[wordId(w)];
+  if (!all || !all.length) return 'none';
+  const last = all.slice(-FIRM_STREAK), h = all.slice(-FIRM_WIN);
+  if (last.length >= FIRM_STREAK && last.every(Boolean)) return 'firm';
+  if (!all[all.length - 1] || (h.length >= 3 && h.filter(ok => !ok).length / h.length >= WEAK_RATE)) return 'weak';
+  return 'try';
+}
+
 // ── CSV 読み込み ──────────────────────────────────────────
 // RFC 4180 準拠：引用符で囲まれたカンマ・改行・"" エスケープに対応する
 function parseCSVRows(text) {
@@ -461,12 +499,38 @@ async function init() {
   updateWordList();
 }
 
+// ── 重点復習 ──────────────────────────────────────────────
+function checkedWords() {
+  return [...document.querySelectorAll('#set-list input:checked')].flatMap(cb => S.sets[cb.value] || []);
+}
+
+// 収録が100語を超えたら出す。出題は選んでいるセットの苦手だけ
+function updateFocus() {
+  const recorded = Object.values(S.sets).reduce((n, ws) => n + ws.length, 0);
+  document.getElementById('focus-area').style.display = recorded > FOCUS_OVER ? '' : 'none';
+  const words = checkedWords();
+  const states = words.map(firmOf);
+  const firm = states.filter(k => k === 'firm').length;
+  const weak = states.filter(k => k === 'weak').length;
+  const solved = states.filter(k => k !== 'none').length;
+  document.getElementById('focus-stat').textContent = `解いた ${solved}/${words.length}・定着 ${firm}・苦手 ${weak}`;
+  const btn = document.getElementById('focus-btn');
+  btn.disabled = !weak;
+  btn.textContent = weak ? `苦手 ${weak}語だけ復習する` : '苦手な語はまだありません';
+}
+
+function startFocus() {
+  const words = checkedWords().filter(w => firmOf(w) === 'weak');
+  if (words.length) begin(words);
+}
+
 // ── 単語一覧（セットアップ） ──────────────────────────────
 function updateWordList() {
   const checked = [...document.querySelectorAll('#set-list input:checked')];
   const area  = document.getElementById('word-list-area');
   const table = document.getElementById('word-list-table');
   table.innerHTML = '';
+  updateFocus();
 
   if (!checked.length) { area.style.display = 'none'; return; }
 
@@ -494,10 +558,13 @@ function startQuiz() {
   const checked = [...document.querySelectorAll('#set-list input:checked')];
   if (!checked.length) { alert('セットを1つ以上選んでね！'); return; }
 
+  begin(checkedWords());
+}
+
+function begin(words) {
   S.dir  = document.querySelector('input[name=dir]:checked').value;
-  S.deck = [];
   // シャローコピーで _d をリセット
-  checked.forEach(cb => S.deck.push(...S.sets[cb.value].map(w => ({...w}))));
+  S.deck = words.map(w => ({...w}));
   shuffle(S.deck);
   S.cur = 0; S.ok = 0; S.ng = [];
   S.results = new Array(S.deck.length).fill(null);
@@ -582,6 +649,7 @@ function mark(ok) {
   if (ok) S.ok++;
   else     S.ng.push(S.deck[S.cur]);
   S.results[S.cur] = ok;
+  record(S.deck[S.cur], ok);
   S.cur++;
   if (S.cur < S.deck.length) renderCard();
   else                        showResult();
@@ -627,7 +695,7 @@ function retryWrong() {
   show('quiz'); renderCard();
 }
 
-function goSetup() { show('setup'); }
+function goSetup() { updateFocus(); show('setup'); }
 
 // ── ユーティリティ ────────────────────────────────────────
 function show(name) {
